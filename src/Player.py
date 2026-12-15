@@ -2,7 +2,6 @@ import numpy as np
 import seaborn as sns
 import logging
 from Network import Network
-from utils import find_closest_hex
 
 
 class Player:
@@ -18,7 +17,6 @@ class Player:
         self.network = None
         self.layer_activation = layer_activation
         self.static_move_list = []
-        self.player_game_state = None
         self.near_view_state = None
         if random_color:
             palette = sns.color_palette("Spectral", n_colors=200)
@@ -96,97 +94,18 @@ class Player:
             return self.generate_move_from_fixed_list()
         # TODO give turn limit and count as inputs
         elif generation_type == "network":
-            if game_mode == "coexist":
-                relevant_game_state = self.player_game_state[:, [4, 6]]
-            else:
-                relevant_game_state = self.player_game_state
-
-            flat_game_state = relevant_game_state.reshape(relevant_game_state.shape[0] * relevant_game_state.shape[1],
-                                                          1)
-            # input_x = np.concatenate((flat_game_state, self.near_view_state), axis=0)
-            input_x = self.near_view_state
-            return self.generate_move_from_network(x=input_x)
+            return self.generate_move_from_network(self.near_view_state)
 
         elif generation_type == "fixed":
             return int(1)
 
-    def do_hex_status_check(self, i, next_hex, is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot):
-        if next_hex is None:
-            is_off_bounds_one_hot[0, i] = 1
-            return is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot
-
-        elif self.nest == next_hex.ix:
-            is_nest_one_hot[0, i] = 1
-            return is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot
-
-        elif next_hex.ix in self.track:
-            is_route_one_hot[0, i] = 1
-            return is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot
-
-        else:
-            return is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot
-
-    def create_near_view_state(self, hex_list):
-        p_hex = hex_list[self.pos]
-        is_nest_one_hot = np.zeros((1, 18))
-        is_route_one_hot = np.zeros((1, 18))
-        is_off_bounds_one_hot = np.zeros((1, 18))
-        secondary_hex_index_in_array = 6
-        for primary_move in range(6):
-            new_x, new_y = p_hex.generate_move_from_code(primary_move)
-            next_hex = find_closest_hex(hex_list, new_x, new_y)
-            is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot = self.do_hex_status_check(primary_move, next_hex,
-                                                                                                is_nest_one_hot,
-                                                                                                is_route_one_hot,
-                                                                                                is_off_bounds_one_hot)
-
-            for secondary_move in [primary_move, (primary_move + 1) % 6]:
-                new_x, new_y = p_hex.generate_move_from_code_list([primary_move, secondary_move])
-                next_hex = find_closest_hex(hex_list, new_x, new_y)
-                s_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot = self.do_hex_status_check(secondary_hex_index_in_array,
-                                                                                                   next_hex,
-                                                                                                   is_nest_one_hot,
-                                                                                                   is_route_one_hot,
-                                                                                                   is_off_bounds_one_hot)
-                secondary_hex_index_in_array += 1
-
-        self.near_view_state = np.reshape(
-            np.concatenate((is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot), axis=1), (54, 1))
-
-    def create_adjacent_view_state(self, hex_list):
-        p_hex = hex_list[self.pos]
-        is_nest_one_hot = np.zeros((1, 6))
-        is_route_one_hot = np.zeros((1, 6))
-        is_off_bounds_one_hot = np.zeros((1, 6))
-        for i in range(6):
-            new_x, new_y = p_hex.generate_move_from_code(i)
-            next_hex = find_closest_hex(hex_list, new_x, new_y)
-            _nest_one_hot, is_route_one_hot, is_off_bounds_one_hot = self.do_hex_status_check(i, next_hex,
-                                                                                              is_nest_one_hot,
-                                                                                              is_route_one_hot,
-                                                                                              is_off_bounds_one_hot)
-
-        self.near_view_state = np.reshape(
-            np.concatenate((is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot), axis=1), (18, 1))
-
-    def update_game_state(self, base_game_state, hex_list):
-        self.player_game_state = base_game_state.copy()
-        self.player_game_state[self.nest, 1] = 0
-        self.player_game_state[self.pos, 2] = 0
-        self.player_game_state[self.track, 3] = 0
-
-        self.player_game_state[self.nest, 1 + 3] = 1
-        self.player_game_state[self.pos, 2 + 3] = 1
-        self.player_game_state[self.track, 3 + 3] = 1
-
-        self.create_near_view_state(hex_list)
-        # logging.debug(self.id)
-        # logging.debug(self.player_game_state)
-        logging.debug(f"{np.sum(self.player_game_state[:, 0])} hexes are empty")
-        logging.debug(f"{np.sum(self.player_game_state[:, 1])} hexes have nests")
-        logging.debug(f"{np.sum(self.player_game_state[:, 2])} hexes have players")
-        logging.debug(f"{np.sum(self.player_game_state[:, 3])} hexes are tracks")
-
-        logging.debug(f"{np.sum(self.player_game_state[:, 4])} hexes are my nests")
-        logging.debug(f"{np.sum(self.player_game_state[:, 5])} hexes my players")
-        logging.debug(f"{np.sum(self.player_game_state[:, 6])} hexes my tracks")
+    def create_near_view_state(self, grid):
+        features = np.zeros((3, 18))
+        for i, cell in enumerate(grid.views[self.pos]):
+            if cell is None:
+                features[2, i] = 1
+            elif cell.ix == self.nest:
+                features[0, i] = 1
+            elif cell.ix in self.track:
+                features[1, i] = 1
+        self.near_view_state = features.reshape(-1, 1)

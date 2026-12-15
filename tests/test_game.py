@@ -44,3 +44,14 @@ class GameTests(unittest.TestCase):
         self.assertEqual(p.reward, 0)
         p.crash_track()
         self.assertEqual((p.track_score, p.reward), (0, 0))
+
+    def test_grid_and_headless_game(self):
+        pygame.quit()
+        g = game(turn_limit=2)
+        for i, neighbors in enumerate(g.grid.neighbors):
+            for direction, cell in enumerate(neighbors):
+                if cell:
+                    self.assertEqual(g.grid.neighbors[cell.ix][(direction + 3) % 6].ix, i)
+        g.run_game(display_interval=0)
+        self.assertFalse(pygame.display.get_init())
+        self.assertEqual(g.turn, 2)

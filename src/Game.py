@@ -2,7 +2,7 @@ from Player import Player
 import numpy as np
 import pygame
 from Board import Board
-from utils import find_closest_hex
+from Grid import Grid
 import copy
 
 
@@ -13,13 +13,9 @@ class Game(object):
                  random_player_colors=False, layer_sizes=None, base_network=None, network_update_variance=1, stagnant_network_update_variance=5,
                  layer_activation="", frozen_networks=None, ne_stagnancy=False, trial=0):
 
-        row_step = int((3 ** .5) * board_config["hex_radius"] * (2 / 4))
-        col_step = int(3 * board_config["hex_radius"])
-        hex_count = 0
-        for row in range(2 * row_step, board_config["height"] - 2 * row_step, row_step):
-            for col in range(int(.6 * col_step), board_config["width"] - 240, col_step):
-                hex_count += 1
-        #hex_count = int((board_config["height"] / row_step) * (board_config["width"] / col_step))
+        self.grid = Grid(board_config)
+        self.hex_list = self.grid.hexes
+        hex_count = len(self.hex_list)
         self.players = []
         self.generation = generation
         self.move_generation_type = move_generation_type
@@ -52,14 +48,13 @@ class Game(object):
         self.turn = 0
         self.turn_limit = turn_limit if move_generation_type != "list" else move_count
         self.game_mode = game_mode
-        self.hex_list = []
-        self.base_game_state = None
         self.frozen_networks = frozen_networks or []
-        self.board = Board(board_config, colors)
+        self.board_config = board_config
+        self.colors = colors
         self.hex_radius = board_config["hex_radius"]
 
     def try_move(self, p, target):
-        if target is None or not self.hex_list[p.pos].is_neighbor(target):
+        if target is None or target not in self.grid.neighbors[p.pos]:
             return False
         if target.ix in p.track and target.ix != p.nest:
             return False
@@ -70,33 +65,20 @@ class Game(object):
                 if other is not p and target.ix in other.track:
                     other.crash_track()
         p.move(target.ix, self.hex_list, self.hex_radius)
-        self.update_base_game_state()
         return True
 
     def execute_move_from_candidates(self, possible_moves, p):
-        current = self.hex_list[p.pos]
         for move in possible_moves:
-            target = find_closest_hex(self.hex_list, *current.generate_move_from_code(move))
+            target = self.grid.neighbors[p.pos][move]
             if self.try_move(p, target):
                 return True
         p.consec_stalls += 1
         if p.consec_stalls > 20:
             p.crash_track()
-            self.update_base_game_state()
         return False
 
     def execute_move(self, move, p):
         return self.execute_move_from_candidates([move], p)
-
-    def update_base_game_state(self):
-        self.base_game_state = np.zeros((len(self.hex_list), 7))
-        for p in self.players:
-            self.base_game_state[p.nest, 1] = 1
-            self.base_game_state[p.pos, 2] = 1
-            self.base_game_state[p.track, 3] = 1
-        self.base_game_state[:, 0] = ~self.base_game_state[:, 1:4].any(axis=1)
-        for p in self.players:
-            p.update_game_state(self.base_game_state, self.hex_list)
 
     def set_up_networks(self):
         for i, p in enumerate(self.players):
@@ -113,7 +95,7 @@ class Game(object):
                 p.network = copy.deepcopy(self.frozen_networks[i])
 
     def apply_manual_click_to_move(self, event, last_moved_player):
-        target = find_closest_hex(self.hex_list, *event.pos)
+        target = self.grid.at_pixel(*event.pos)
         start = last_moved_player + 1
         for player in self.players[start:] + self.players[:start]:
             if self.try_move(player, target):
@@ -122,22 +104,23 @@ class Game(object):
         return last_moved_player
 
     def run_game(self, fps=64, display_interval=1, wait_for_user=False, show_first_frame=True):
-        pygame.display.set_caption("Hexlooper")
-        clock = pygame.time.Clock()
         manual = self.move_generation_type == "manual"
+        render = manual or bool(display_interval)
+        if render:
+            board = Board(self.board_config, self.colors, self.grid)
+            pygame.display.set_caption("Hexlooper")
+            clock = pygame.time.Clock()
         last_player = -1
-        self.hex_list = self.board.display_game(self.players, self.generation)
-        self.update_base_game_state()
         if self.move_generation_type == "network":
             self.set_up_networks()
         while True:
             finished = self.turn_limit is not None and self.turn >= self.turn_limit
-            if finished or self.turn % display_interval == 0:
-                self.board.display_game(self.players, self.generation)
+            if render and (finished or manual or (self.turn % display_interval == 0 and (self.turn or show_first_frame))):
+                board.display_game(self.players, self.generation)
                 pygame.display.flip()
             if finished:
                 break
-            for event in pygame.event.get():
+            for event in pygame.event.get() if render else ():
                 if event.type == pygame.QUIT:
                     pygame.quit()
                     if manual:
@@ -149,13 +132,15 @@ class Game(object):
                         break
             if not manual:
                 for p in self.players:
+                    if self.move_generation_type == "network":
+                        p.create_near_view_state(self.grid)
                     move = p.generate_move(self.move_generation_type, self.game_mode)
                     if self.move_generation_type == "network":
                         self.execute_move_from_candidates(move, p)
                     elif move is not None:
                         self.execute_move(move, p)
                 self.turn += 1
-            if fps < 1000:
+            if render and fps < 1000:
                 clock.tick(fps)
         if manual:
             self.display_scores()
