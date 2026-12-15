@@ -50,7 +50,7 @@ class Board:
                 x, y = hex_in_track.center_x, hex_in_track.center_y
                 points.append((x, y))
 
-            pygame.draw.polygon(self.screen, p.player_color, points, 2)
+            pygame.draw.lines(self.screen, p.player_color, False, points, 2)
 
     def draw_player_related_hexes(self, hex_list, p):
         for i, hex_pos in enumerate(p.track):
@@ -93,7 +93,9 @@ class Board:
 
         if highlight:
             mouse_x, mouse_y = pygame.mouse.get_pos()
-            closest_hex = find_closest_hex(mouse_x, mouse_y)
+            closest_hex = find_closest_hex(tuple(hex_list), mouse_x, mouse_y)
+            if closest_hex is None:
+                return tuple(hex_list)
             self.draw_hexagon(closest_hex.center_x, closest_hex.center_y, self.board_config["hex_radius"],
                               edge_color=self.colors["HIGHLIGHT_COLOR"], fill_color=self.colors["HIGHLIGHT_COLOR"])
         return tuple(hex_list)

@@ -8,6 +8,7 @@ import optuna
 import copy
 import json
 import os
+from pathlib import Path
 import time
 from optuna.visualization import plot_contour
 from optuna.visualization import plot_parallel_coordinate
@@ -30,6 +31,10 @@ logging.basicConfig(level=logging.INFO)
 # cProfile.run("g.run_game(fps=40960, display_interval=10000)", sort="tottime")
 
 
+def score_bound(move_length):
+    return move_length * (move_length - 1) // 2
+
+
 def genetic_algorithm(initial_mutation_chance: float, move_length: int, display_interval: int, train_fps: int = 4096,
                       **params):
     generations = params.get("generations")
@@ -43,7 +48,7 @@ def genetic_algorithm(initial_mutation_chance: float, move_length: int, display_
     generation_scores = np.zeros((generations, pop_size))
     champion_scores = np.zeros(generations)
     champ_score = -1
-    champ_moves = ((np.random.rand(move_length) * 6 + 1).astype(int))
+    champ_moves = ((np.random.rand(move_length) * 6).astype(int))
 
     for gen in range(generations):
         logging.info(f"Started Generation {gen}")
@@ -97,11 +102,11 @@ def visualize_scores(record):
 
 def display_ga_champion(champ_disp_count=1, **params):
     move_length = params.get("move_length")
-    theoretical_max = move_length * (move_length + 1) / 2
-    logging.info(f"Theoretical Max Score: {theoretical_max}")
+    theoretical_max = score_bound(move_length)
+    logging.info(f"Score Upper Bound: {theoretical_max}")
     best_moves, record = genetic_algorithm(**params)
     logging.info(
-        f"Achieved score (% of theoretical max): %{round(100 * record['champion_scores'][-1] / theoretical_max, 2)}")
+        f"Achieved score (% of upper bound): %{round(100 * record['champion_scores'][-1] / max(1, theoretical_max), 2)}")
     # best_moves=[_%2 for _ in range(5)]
     # print(best_moves)
     for _ in range(champ_disp_count):
@@ -150,18 +155,23 @@ def objective(trial):
         "stagnancy_length": trial.suggest_int("stagnancy_length", 1, 10),
         "stagnancy_extra_mutation_chance": trial.suggest_float("stagnancy_extra_mutation_chance", .01, .7)
     }
-    _, trial_record = genetic_algorithm(initial_mutation_chance=.8,
-                                        move_length=move_length,
-                                        display_interval=500,
-                                        train_fps=10000,
-                                        **params)
-    return trial_record["champion_scores"][-1] / (move_length * (move_length + 1) / 2)
+    state = np.random.get_state()
+    scores = []
+    try:
+        for seed in range(3):
+            np.random.seed(seed)
+            _, record = genetic_algorithm(.8, move_length, 500, train_fps=10000, **params)
+            scores.append(record["champion_scores"][-1])
+    finally:
+        np.random.set_state(state)
+    return np.mean(scores) / score_bound(move_length)
 
 
 def run_optimization_with_optuna(n_trials: int = 20):
     study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=0)
                                 )
     study.optimize(objective, n_trials=n_trials)
+    os.makedirs('optuna_results', exist_ok=True)
     file_path = 'optuna_results/optimal_params.txt'
 
     # Open the file in write mode and write the dictionary items as key-value pairs
@@ -183,7 +193,7 @@ def run_optimization_with_optuna(n_trials: int = 20):
 
 def network_evolution(generations: int, pop_size: int, layer_sizes: list, move_length: int, display_interval: int,
                       train_fps: int = 4096, trial_count_per_gen=1, **params):
-    theoretical_max = move_length * (move_length + 1) / 2
+    theoretical_max = score_bound(move_length)
     record = {}
     generation_scores = np.zeros((generations, pop_size))
     generation_rewards = np.zeros((generations, pop_size))
@@ -219,6 +229,8 @@ def network_evolution(generations: int, pop_size: int, layer_sizes: list, move_l
                      trial=trial,
                      **params)
             g.run_game(fps=train_fps, display_interval=display_interval)
+            if trial == 0:
+                frozen_networks = [p.network for p in g.players]
             trial_scores[trial, :] = [p.score for p in g.players]
             trial_rewards[trial, :] = [p.reward for p in g.players]
 
@@ -237,18 +249,19 @@ def network_evolution(generations: int, pop_size: int, layer_sizes: list, move_l
         record["champion_scores"] = champion_scores
         record["generation_scores"] = generation_scores
         if champ_score >= theoretical_max:
-            logging.info("Theoretical Max Score Achieved!!")
+            logging.info("Score Upper Bound Achieved!!")
+            record = {key: values[:gen + 1] for key, values in record.items()}
             break
     return champ_network, record
 
 
 def display_ne_champion(champ_disp_count=1, **params):
     move_length = params.get("move_length")
-    theoretical_max = move_length * (move_length + 1) / 2
-    logging.info(f"Theoretical Max Score: {theoretical_max}")
+    theoretical_max = score_bound(move_length)
+    logging.info(f"Score Upper Bound: {theoretical_max}")
     best_network, record = network_evolution(**params)
     logging.info(
-        f"Achieved score (% of theoretical max): %{round(100 * record['champion_scores'][-1] / theoretical_max, 2)}")
+        f"Achieved score (% of upper bound): %{round(100 * record['champion_scores'][-1] / max(1, theoretical_max), 2)}")
     # best_moves=[_%2 for _ in range(5)]
     # print(best_moves)
     for t in range(champ_disp_count):
@@ -268,7 +281,7 @@ def display_ne_champion(champ_disp_count=1, **params):
         g.run_game(fps=config["fps"], display_interval=1, wait_for_user=False)
         # time.sleep(2)
     pass
-    print("aaa")
+
     while True:
         re = input("Rewatch? (y/n)")
         if re == "y":
@@ -311,7 +324,7 @@ g.run_game(fps=1, display_interval=1, wait_for_user=False)
 """
 def main():
     global config
-    with open('src/config.json', 'r') as file:
+    with Path(__file__).with_name('config.json').open() as file:
         config = json.load(file)
 
     print("### WELCOME TO HEXLOOPER ###")
@@ -326,7 +339,9 @@ def main():
         else:
             if mode == "p":
                 import cProfile
-                cProfile.run("display_ne_champion(champ_disp_count=10, **ne_params, **train_params)", sort="tottime")
+                profiler = cProfile.Profile()
+                profiler.runcall(network_evolution, **config["ne_params"], **config["train_params"])
+                profiler.print_stats("tottime")
             elif mode == "j":
                 player_count = input("Choose player count: ")
                 game_params = {"player_count": int(player_count),
@@ -347,8 +362,8 @@ def main():
                 display_ga_champion(champ_disp_count=10, **config["ga_params"], **config["train_params"])
             elif mode == "n":
                 display_ne_champion(champ_disp_count=10, **config["ne_params"], **config["train_params"])
-            else:
-                print("Enter a valid input.")
+            elif mode == "h":
+                run_optimization_with_optuna()
             break
     pygame.quit()
     sys.exit()

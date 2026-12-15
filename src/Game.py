@@ -3,7 +3,6 @@ import numpy as np
 import pygame
 from Board import Board
 from utils import find_closest_hex
-import logging
 import copy
 
 
@@ -12,7 +11,7 @@ class Game(object):
     def __init__(self, player_count: int, board_config, generation="NA", player_starting_positions="random", move_count=0,
                  turn_limit=None, colors=None, move_generation_type="fixed", game_mode: str = "default",
                  random_player_colors=False, layer_sizes=None, base_network=None, network_update_variance=1, stagnant_network_update_variance=5,
-                 layer_activation="", frozen_networks=[], ne_stagnancy=False, trial=0):
+                 layer_activation="", frozen_networks=None, ne_stagnancy=False, trial=0):
 
         row_step = int((3 ** .5) * board_config["hex_radius"] * (2 / 4))
         col_step = int(3 * board_config["hex_radius"])
@@ -24,15 +23,18 @@ class Game(object):
         self.players = []
         self.generation = generation
         self.move_generation_type = move_generation_type
-        #layer_sizes.append(6)
-        random_hex = int(hex_count * trial / (trial + 1))
-        #int(np.random.rand() * hex_count)#int(.5 * hex_count)
-        for i in range(player_count):
-            if game_mode == "coexist":
-                pos = random_hex if player_starting_positions == "random" else int(.5 * hex_count)
-            else:
-                pos = int(np.random.rand() * hex_count) if player_starting_positions == "random" else int(
-                    .5 * hex_count)
+        if player_count < 1 or not hex_count:
+            raise ValueError("Need players and a nonempty board")
+        if game_mode == "coexist":
+            start = np.random.default_rng(trial).integers(hex_count)
+            positions = [start if player_starting_positions == "random" else hex_count // 2] * player_count
+        elif player_count > hex_count:
+            raise ValueError("Too many players for the board")
+        elif player_starting_positions == "random":
+            positions = np.random.choice(hex_count, player_count, replace=False)
+        else:
+            positions = [(hex_count // 2 + i) % hex_count for i in range(player_count)]
+        for i, pos in enumerate(positions):
             new_player = Player(player_id=i, pos=pos, random_color=random_player_colors,
                                 layer_activation=layer_activation)
             if self.move_generation_type == "list":
@@ -52,90 +54,49 @@ class Game(object):
         self.game_mode = game_mode
         self.hex_list = []
         self.base_game_state = None
-        self.frozen_networks = frozen_networks
+        self.frozen_networks = frozen_networks or []
         self.board = Board(board_config, colors)
         self.hex_radius = board_config["hex_radius"]
 
+    def try_move(self, p, target):
+        if target is None or not self.hex_list[p.pos].is_neighbor(target):
+            return False
+        if target.ix in p.track and target.ix != p.nest:
+            return False
+        if self.game_mode != "coexist":
+            if any(other.pos == target.ix for other in self.players):
+                return False
+            for other in self.players:
+                if other is not p and target.ix in other.track:
+                    other.crash_track()
+        p.move(target.ix, self.hex_list, self.hex_radius)
+        self.update_base_game_state()
+        return True
+
     def execute_move_from_candidates(self, possible_moves, p):
-        change_happened = False
-        current_hex = self.hex_list[p.pos]
+        current = self.hex_list[p.pos]
         for move in possible_moves:
-            new_x, new_y = current_hex.generate_move_from_code(move)
-            next_hex = find_closest_hex(self.hex_list, new_x, new_y)
-
-            if next_hex is not None:
-                backtrack = p.player_game_state[next_hex.ix, 6] - p.player_game_state[next_hex.ix, 4]
-                occupied = self.game_mode != "coexist" and (self.base_game_state[next_hex.ix, 2])
-                neighbored = current_hex.is_neighbor(next_hex)
-
-                if neighbored and not backtrack and not occupied:
-                    p.move(next_hex.ix, self.hex_list, self.hex_radius)
-                    change_happened = True
-                    if self.game_mode != "coexist" and self.base_game_state[next_hex.ix, 3]:
-                        for other_p in self.players:
-                            if other_p.player_game_state[next_hex.ix, 6]:
-                                other_p.crash_track()
-                                break
-                    break
-
-        else:
-            p.consec_stalls += 1
-            if p.consec_stalls > 20:  # TODO parametrize this
-                p.crash_track()
-                change_happened = True
-        return change_happened
-
-    def execute_move(self, move: int, p):
-        change_happened = False
-        current_hex = self.hex_list[p.pos]
-        new_x, new_y = current_hex.generate_move_from_code(move)
-        next_hex = find_closest_hex(self.hex_list, new_x, new_y)
-
-        if next_hex is not None:
-            backtrack = p.player_game_state[next_hex.ix, 6] - p.player_game_state[next_hex.ix, 4]
-            occupied = self.game_mode != "coexist" and (self.base_game_state[next_hex.ix, 2])
-            neighbored = current_hex.is_neighbor(next_hex)
-
-        else:
-            neighbored, backtrack, occupied = False, False, False
-
-        if neighbored:
-            if not backtrack and not occupied:
-                p.move(next_hex.ix, self.hex_list, self.hex_radius)
-                change_happened = True
-                if self.game_mode != "coexist" and self.base_game_state[next_hex.ix, 3]:
-                    for other_p in self.players:
-                        if other_p.player_game_state[next_hex.ix, 6]:
-                            other_p.crash_track()
-                            break
-            elif backtrack:
-                p.consec_stalls += 1
-        if p.consec_stalls > 20:  # TODO parametrize this
+            target = find_closest_hex(self.hex_list, *current.generate_move_from_code(move))
+            if self.try_move(p, target):
+                return True
+        p.consec_stalls += 1
+        if p.consec_stalls > 20:
             p.crash_track()
-            change_happened = True
-        return change_happened
+            self.update_base_game_state()
+        return False
 
-    def update_base_game_state(self, moved_player=None):
+    def execute_move(self, move, p):
+        return self.execute_move_from_candidates([move], p)
+
+    def update_base_game_state(self):
         self.base_game_state = np.zeros((len(self.hex_list), 7))
-        if self.game_mode != "coexist" or moved_player is None:
-            for p in self.players:
-                self.base_game_state[p.nest, 1] = 1
-                self.base_game_state[p.pos, 2] = 1
-                self.base_game_state[p.track, 3] = 1
-            self.base_game_state[:, 0] = (1 - np.sum(self.base_game_state[:, [1, 2, 3]], axis=1)).clip(min=0)
-
-            for p in self.players:
-
-                p.update_game_state(self.base_game_state, self.hex_list)
-
-        else:
-            moved_player.update_game_state(self.base_game_state, self.hex_list)
-
-        # logging.debug(self.base_game_state)
-        # logging.debug(f"{np.sum(self.base_game_state[:, 0])} hexes are empty")
-        # logging.debug(f"{np.sum(self.base_game_state[:, 1])} hexes have nests")
-        # logging.debug(f"{np.sum(self.base_game_state[:, 2])} hexes have players")
-        # logging.debug(f"{np.sum(self.base_game_state[:, 3])} hexes are tracks")
+        for p in self.players:
+            self.base_game_state[p.nest, 1] = 1
+            self.base_game_state[p.pos, 2] = 1
+            self.base_game_state[p.track, 3] = 1
+        self.base_game_state[:, 0] = ~self.base_game_state[:, 1:4].any(axis=1)
+        for p in self.players:
+            p.update_game_state(self.base_game_state, self.hex_list)
 
     def set_up_networks(self):
         for i, p in enumerate(self.players):
@@ -152,103 +113,57 @@ class Game(object):
                 p.network = copy.deepcopy(self.frozen_networks[i])
 
     def apply_manual_click_to_move(self, event, last_moved_player):
-        mouse_x, mouse_y = event.pos
-        next_hex = find_closest_hex(self.hex_list, mouse_x, mouse_y)
-        if next_hex is None:
-            return last_moved_player
-        if last_moved_player != -1 or last_moved_player != len(self.players):
-            order_check_list = self.players[last_moved_player + 1:] + self.players[
-                                                                      :last_moved_player + 1]
-        else:
-            order_check_list = self.players
-        for p_ in order_check_list:
-            current_hex = self.hex_list[p_.pos]
-            backtrack = any(next_hex.ix == hex_pos for hex_pos in p_.track)
-            occupied = any(next_hex.ix == other_p.pos for other_p in self.players)
-            if current_hex.is_neighbor(next_hex) and (
-                    not backtrack or next_hex.ix == p_.nest) and not occupied:
-                p_.move(next_hex.ix, self.hex_list, self.hex_radius)
-                last_moved_player = p_.id
-                self.update_base_game_state(p_)
-                current_hex.find_move_code(next_hex)
-                if self.base_game_state[next_hex.ix, 3] == 1:
-                    for other_p in self.players:
-                        if p_.id != other_p.id and any(
-                                next_hex.ix == hex_pos for hex_pos in other_p.track):
-                            other_p.crash_track()
-                break
-            else:
-                logging.info(
-                    f"Cannot move to that hex!(is neighbor:{current_hex.is_neighbor(next_hex)}  {backtrack=}")
+        target = find_closest_hex(self.hex_list, *event.pos)
+        start = last_moved_player + 1
+        for player in self.players[start:] + self.players[:start]:
+            if self.try_move(player, target):
+                self.turn += 1
+                return player.id
         return last_moved_player
 
-    def run_game(self, fps=64, display_interval: int = 1, wait_for_user=False, show_first_frame=True):
-        pygame.init()
-        running = True
-        last_moved_player = -1
+    def run_game(self, fps=64, display_interval=1, wait_for_user=False, show_first_frame=True):
         pygame.display.set_caption("Hexlooper")
-        if fps < 1000:
-            clock = pygame.time.Clock()
-        first = True
-
-        while running:
-            show_this_time = self.turn % display_interval == 0 or (first and show_first_frame)
-            if show_this_time:
-                self.hex_list = self.board.display_game(players=self.players, generation=self.generation, highlight=False)
-                if first:
-                    self.update_base_game_state()
-                    if self.move_generation_type == "network":
-                        self.set_up_networks()
-                first = False
-
-            for p in self.players:
-                end_of_turn = (self.turn_limit is not None and self.turn >= self.turn_limit)
-                next_move = p.generate_move(generation_type=self.move_generation_type, game_mode=self.game_mode)
-
-                move_is_feasible = next_move is not None
-                if not end_of_turn and move_is_feasible:
-                    if self.move_generation_type == "network":
-                        change_happened = self.execute_move_from_candidates(next_move, p)
-                    else:
-                        change_happened = self.execute_move(next_move, p)
-                    if change_happened:
-                        self.update_base_game_state()
-                else:
-                    if not wait_for_user:
-                        if end_of_turn:
-                            running = False
-                    else:
-                        for event in pygame.event.get():
-                            if event.type == pygame.QUIT:
-                                running = False
-                            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                                last_moved_player = self.apply_manual_click_to_move(event, last_moved_player)
-
-
-            if show_this_time:
+        clock = pygame.time.Clock()
+        manual = self.move_generation_type == "manual"
+        last_player = -1
+        self.hex_list = self.board.display_game(self.players, self.generation)
+        self.update_base_game_state()
+        if self.move_generation_type == "network":
+            self.set_up_networks()
+        while True:
+            finished = self.turn_limit is not None and self.turn >= self.turn_limit
+            if finished or self.turn % display_interval == 0:
+                self.board.display_game(self.players, self.generation)
                 pygame.display.flip()
+            if finished:
+                break
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    if manual:
+                        return
+                    raise SystemExit
+                if manual and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    last_player = self.apply_manual_click_to_move(event, last_player)
+                    if self.turn == self.turn_limit:
+                        break
+            if not manual:
+                for p in self.players:
+                    move = p.generate_move(self.move_generation_type, self.game_mode)
+                    if self.move_generation_type == "network":
+                        self.execute_move_from_candidates(move, p)
+                    elif move is not None:
+                        self.execute_move(move, p)
+                self.turn += 1
             if fps < 1000:
                 clock.tick(fps)
-            self.turn = (self.turn + 1) % int(1e6)
-
-        if self.game_mode == "just_play":
+        if manual:
             self.display_scores()
 
-    def find_winner(self, generation_rewards=[]):
-        max_score = -1
-        champion = None
-        if len(generation_rewards) == 0:
-            for p in self.players:
-                if p.reward > max_score:
-                    max_score = p.reward
-                    champion = p
-            return champion, max_score
-        else:
-            for i, p in enumerate(self.players):
-                if generation_rewards[i] > max_score:
-                    max_score = generation_rewards[i]
-                    champion = p
-            return champion, generation_rewards[i]
+    def find_winner(self, generation_rewards=None):
+        scores = generation_rewards if generation_rewards is not None else [p.score for p in self.players]
+        index = int(np.argmax(scores))
+        return self.players[index], scores[index]
 
     def mutate_moves(self, move_list, mut_chance):
         for p in self.players:

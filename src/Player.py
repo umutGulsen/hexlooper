@@ -2,7 +2,6 @@ import numpy as np
 import seaborn as sns
 import logging
 from Network import Network
-from utils import distance_between_hexes
 from utils import find_closest_hex
 
 
@@ -12,7 +11,6 @@ class Player:
         self.pos = pos
         self.nest = pos
         self.track = [pos]
-        self.reward = 0
         self.score = 0
         self.track_score = 0
         self.consec_stalls = 0
@@ -70,18 +68,16 @@ class Player:
             self.track_score += len(self.track)
             self.track.append(next_pos)
         self.consec_stalls = 0
-        self.reward = self.score
-        if not self.pos == self.nest:
-            ...
-            dist_nest = distance_between_hexes(hex_list[self.pos], hex_list[self.nest])
-            hex_per_distance = dist_nest / hex_radius / 2
-            self.reward += .3 * self.track_score / (hex_per_distance ** 2)
+
+    @property
+    def reward(self):
+        return self.score
 
     def crash_track(self):
         self.nest = self.pos
         self.track = [self.nest]
         self.track_score = 0
-        # self.reward /= 2
+        self.consec_stalls = 0
 
     def generate_move_from_fixed_list(self):
         if len(self.move_list) == 0:
@@ -136,10 +132,10 @@ class Player:
         is_route_one_hot = np.zeros((1, 18))
         is_off_bounds_one_hot = np.zeros((1, 18))
         secondary_hex_index_in_array = 6
-        for primary_move in range(1, 7):
+        for primary_move in range(6):
             new_x, new_y = p_hex.generate_move_from_code(primary_move)
             next_hex = find_closest_hex(hex_list, new_x, new_y)
-            is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot = self.do_hex_status_check(primary_move - 1, next_hex,
+            is_nest_one_hot, is_route_one_hot, is_off_bounds_one_hot = self.do_hex_status_check(primary_move, next_hex,
                                                                                                 is_nest_one_hot,
                                                                                                 is_route_one_hot,
                                                                                                 is_off_bounds_one_hot)
@@ -162,7 +158,7 @@ class Player:
         is_nest_one_hot = np.zeros((1, 6))
         is_route_one_hot = np.zeros((1, 6))
         is_off_bounds_one_hot = np.zeros((1, 6))
-        for i in range(1, 7):
+        for i in range(6):
             new_x, new_y = p_hex.generate_move_from_code(i)
             next_hex = find_closest_hex(hex_list, new_x, new_y)
             _nest_one_hot, is_route_one_hot, is_off_bounds_one_hot = self.do_hex_status_check(i, next_hex,

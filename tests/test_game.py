@@ -1,0 +1,46 @@
+import json
+import unittest
+from pathlib import Path
+
+import pygame
+import hexloop
+from Game import Game
+
+
+CONFIG = json.loads((Path(__file__).parents[1] / "src/config.json").read_text())
+
+
+def game(count=1, **kwargs):
+    return Game(count, CONFIG["board_config"], colors=hexloop.colors,
+                player_starting_positions="fixed", **kwargs)
+
+
+class GameTests(unittest.TestCase):
+    def test_winner_and_bound(self):
+        g = game(2)
+        self.assertEqual(g.find_winner([10, 2]), (g.players[0], 10))
+        self.assertEqual(hexloop.score_bound(8), 28)
+
+    def test_manual_limit_and_loop(self):
+        g = game(turn_limit=2, move_generation_type="manual")
+        pygame.init()
+        pygame.display.set_mode((700, 500))
+        for pos in [(0, 0), (302, 164), (302, 246), (302, 164)]:
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
+        pygame.event.post(pygame.event.Event(pygame.QUIT))
+        g.run_game(fps=1000)
+        self.assertEqual((g.turn, g.players[0].score), (2, 1))
+        pygame.event.clear()
+
+    def test_unique_starts(self):
+        g = Game(27, CONFIG["board_config"], colors=hexloop.colors)
+        self.assertEqual(len({p.pos for p in g.players}), 27)
+
+    def test_unfinished_track(self):
+        g = game(turn_limit=1)
+        g.run_game(fps=1000)
+        p = g.players[0]
+        self.assertGreater(p.track_score, 0)
+        self.assertEqual(p.reward, 0)
+        p.crash_track()
+        self.assertEqual((p.track_score, p.reward), (0, 0))
