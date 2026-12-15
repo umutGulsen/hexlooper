@@ -1,18 +1,18 @@
 {
   "board_config": {
     "height": 500,
-    "width": 700,
-    "hex_radius": 48,
+    "width": 800,
+    "hex_radius": 12,
     "player_num_fontsize": 25,
     "score_board_font": 26
   },
   "train_params": {
-    "pop_size": 5,
+    "pop_size": 15,
     "generations": 150,
     "display_interval": 1,
-    "train_fps": 8,
-    "move_length": 8,
-    "trial_count_per_gen": 3
+    "train_fps": 30,
+    "move_length": 24,
+    "trial_count_per_gen": 10
   },
   "ga_params": {
     "initial_mutation_chance": 0.8,
@@ -27,9 +27,10 @@
       6,
       6
     ],
-    "network_update_variance": 1,
+    "mutation_std": 0.1,
+    "stagnant_mutation_std": 0.3,
+    "mutation_probability": 0.1,
     "layer_activation": "relu"
   },
-  "stagnant_network_update_variance": 10,
   "fps": 12
 }

@@ -17,6 +17,7 @@ class Grid:
                 axial = q, (row - q + 1) // 2
                 cells[axial] = Hex(len(cells), radius, x + offset * 1.5 * radius, y, axial)
         self.hexes = tuple(cells.values())
+        self.span = max(1, sum(max(axis) - min(axis) for axis in zip(*cells)))
         offsets = list(self.DIRECTIONS)
         for i, (q, r) in enumerate(self.DIRECTIONS):
             a, b = self.DIRECTIONS[(i + 1) % 6]

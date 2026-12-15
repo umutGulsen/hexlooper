@@ -69,15 +69,12 @@ def network_evolution(generations: int, pop_size: int, layer_sizes: list, move_l
     theoretical_max = score_bound(move_length)
     record = {}
     generation_scores = np.zeros((generations, pop_size))
-    generation_rewards = np.zeros((generations, pop_size))
     champion_scores = np.zeros(generations)
     champ_score = -1
     champ_network = None
     stagnancy_length = 30
-    stagnancy_extra_var = 5
     for gen in range(generations):
         trial_scores = np.zeros((trial_count_per_gen, pop_size))
-        trial_rewards = np.zeros((trial_count_per_gen, pop_size))
         frozen_networks = []
         if gen > stagnancy_length:
             scores_stagnant = champion_scores[gen - stagnancy_length - 1] == champion_scores[gen - 1]
@@ -105,15 +102,11 @@ def network_evolution(generations: int, pop_size: int, layer_sizes: list, move_l
             if trial == 0:
                 frozen_networks = [p.network for p in g.players]
             trial_scores[trial, :] = [p.score for p in g.players]
-            trial_rewards[trial, :] = [p.reward for p in g.players]
 
         generation_scores[gen, :] = np.mean(trial_scores, axis=0)
-        generation_rewards[gen, :] = np.mean(trial_rewards, axis=0)
 
-        gen_champ, best_score = g.find_winner(generation_rewards[gen, :])
-        best_score = generation_scores[gen, generation_rewards[gen, :].argmax()]
-        # best_score += gen_champ.track_score / 5
 
+        gen_champ, best_score = g.find_winner(generation_scores[gen])
         if best_score > champ_score:
             champ_score = best_score
             champ_network = copy.deepcopy(gen_champ.network)

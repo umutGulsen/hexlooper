@@ -55,3 +55,14 @@ class GameTests(unittest.TestCase):
         g.run_game(display_interval=0)
         self.assertFalse(pygame.display.get_init())
         self.assertEqual(g.turn, 2)
+
+    def test_collision_and_backtracking(self):
+        g = game(2)
+        first, second = g.players
+        self.assertTrue(g.execute_move(0, first))
+        self.assertTrue(g.execute_move(5, first))
+        self.assertFalse(g.execute_move(2, first))
+        self.assertTrue(g.execute_move(4, second))
+        self.assertEqual(first.track, [first.pos])
+        self.assertEqual(first.nest, first.pos)
+        self.assertEqual(first.track_score, 0)

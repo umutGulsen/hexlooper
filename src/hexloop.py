@@ -75,43 +75,21 @@ def display_ne_champion(champ_disp_count=1, **params):
     best_network, record = network_evolution(**params)
     logging.info(
         f"Achieved score (% of upper bound): %{round(100 * record['champion_scores'][-1] / max(1, theoretical_max), 2)}")
-    # best_moves=[_%2 for _ in range(5)]
-    # print(best_moves)
-    for t in range(champ_disp_count):
-        g = Game(player_count=1,
-                 generation="CHAMP",
-                 player_starting_positions="random",
-                 board_config=config["board_config"],
-                 turn_limit=move_length,
-                 move_generation_type="network",
-                 game_mode="coexist",
-                 base_network=best_network,
-                 network_update_variance=0,
-                 colors=colors,
-                 trial=t)
-
-        # g.players[0].network = best_network
-        g.run_game(fps=config["fps"], display_interval=1, wait_for_user=False)
-        # time.sleep(2)
-    pass
-
     while True:
-        re = input("Rewatch? (y/n)")
-        if re == "y":
-            for t in range(champ_disp_count):
-                g = Game(player_count=1,
-                         generation="CHAMP",
-                         player_starting_positions="random",
-                         board_config=config["board_config"],
-                         turn_limit=move_length,
-                         move_generation_type="network",
-                         game_mode="coexist",
-                         base_network=best_network,
-                         network_update_variance=0,
-                         colors=colors,
-                         trial=t)
-                g.run_game(fps=config["fps"], display_interval=1, wait_for_user=False)
-        else:
+        for t in range(champ_disp_count):
+            g = Game(player_count=1,
+                     generation="CHAMP",
+                     player_starting_positions=params.get("player_starting_positions", "random"),
+                     board_config=config["board_config"],
+                     turn_limit=move_length,
+                     move_generation_type="network",
+                     game_mode="coexist",
+                     base_network=best_network,
+                     mutation_std=0,
+                     colors=colors,
+                     trial=t)
+            g.run_game(fps=config["fps"], display_interval=1, wait_for_user=False)
+        if input("Rewatch? (y/n)") != "y":
             break
     pygame.quit()
     visualize_scores(record)

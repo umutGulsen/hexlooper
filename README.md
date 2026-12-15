@@ -32,3 +32,28 @@ Rules of the game:
  - NEAT algorithm
  - Q-Learning implementation
  - Network visualization
+## Training and tests
+
+Run `python src/hexloop.py` after installing `requirements.txt`. Set
+`train_params.display_interval` to 0 in `src/config.json` for headless
+training. Champion playback still uses the display.
+
+Only completed loops count toward selection. Returning immediately earns
+one point. A nest counts as part of its owner's track. Automated players
+reset their track after 21 consecutive failed turns.
+
+Each neural candidate plays the same seeded starts across generations.
+The network reads two rings of nearby cells, the relative nest location
+and distance, track length, scores and remaining turn fraction. The last
+layer must have six linear outputs. Only legal directions are ranked.
+Mutation probability applies independently to each weight and bias.
+The two mutation scales are Gaussian standard deviations.
+
+Run the tests from the repository root in PowerShell.
+
+```powershell
+$env:PYTHONPATH = "src"
+$env:SDL_VIDEODRIVER = "dummy"
+$env:SDL_AUDIODRIVER = "dummy"
+python -m unittest discover -s tests
+```

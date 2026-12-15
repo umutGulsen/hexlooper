@@ -3,6 +3,7 @@ import numpy as np
 import pygame
 from Board import Board
 from Grid import Grid
+from observation import observe
 import copy
 
 
@@ -10,7 +11,7 @@ class Game(object):
 
     def __init__(self, player_count: int, board_config, generation="NA", player_starting_positions="random", move_count=0,
                  turn_limit=None, colors=None, move_generation_type="fixed", game_mode: str = "default",
-                 random_player_colors=False, layer_sizes=None, base_network=None, network_update_variance=1, stagnant_network_update_variance=5,
+                 random_player_colors=False, layer_sizes=None, base_network=None, mutation_std=0.1, stagnant_mutation_std=0.3, mutation_probability=0.1,
                  layer_activation="", frozen_networks=None, ne_stagnancy=False, trial=0):
 
         self.grid = Grid(board_config)
@@ -38,10 +39,8 @@ class Game(object):
             else:
                 self.layer_sizes = layer_sizes
                 self.base_network = base_network
-                if ne_stagnancy:
-                    self.network_update_variance = stagnant_network_update_variance
-                else:
-                    self.network_update_variance = network_update_variance
+                self.mutation_std = stagnant_mutation_std if ne_stagnancy else mutation_std
+                self.mutation_probability = mutation_probability
 
             self.players.append(new_player)
 
@@ -51,9 +50,8 @@ class Game(object):
         self.frozen_networks = frozen_networks or []
         self.board_config = board_config
         self.colors = colors
-        self.hex_radius = board_config["hex_radius"]
 
-    def try_move(self, p, target):
+    def is_legal(self, p, target):
         if target is None or target not in self.grid.neighbors[p.pos]:
             return False
         if target.ix in p.track and target.ix != p.nest:
@@ -61,10 +59,16 @@ class Game(object):
         if self.game_mode != "coexist":
             if any(other.pos == target.ix for other in self.players):
                 return False
+        return True
+
+    def try_move(self, p, target):
+        if not self.is_legal(p, target):
+            return False
+        if self.game_mode != "coexist":
             for other in self.players:
                 if other is not p and target.ix in other.track:
                     other.crash_track()
-        p.move(target.ix, self.hex_list, self.hex_radius)
+        p.move(target.ix)
         return True
 
     def execute_move_from_candidates(self, possible_moves, p):
@@ -82,17 +86,13 @@ class Game(object):
 
     def set_up_networks(self):
         for i, p in enumerate(self.players):
-            dims = {"n_hexes": len(self.hex_list),
-                    "hex_state": 7,
-                    "action_count": 6}
-            if len(self.frozen_networks) == 0:
-                p.initialize_network(dims, self.layer_sizes, self.game_mode)
-                if self.base_network is not None:
-                    p.network = copy.deepcopy(self.base_network)
-
-                p.network.randomly_initialize_params(self.network_update_variance)
+            if self.frozen_networks:
+                p.network = self.frozen_networks[i]
+            elif self.base_network is None:
+                p.initialize_network(self.layer_sizes)
             else:
-                p.network = copy.deepcopy(self.frozen_networks[i])
+                p.network = copy.deepcopy(self.base_network)
+                p.network.mutate(self.mutation_std, self.mutation_probability)
 
     def apply_manual_click_to_move(self, event, last_moved_player):
         target = self.grid.at_pixel(*event.pos)
@@ -133,12 +133,13 @@ class Game(object):
             if not manual:
                 for p in self.players:
                     if self.move_generation_type == "network":
-                        p.create_near_view_state(self.grid)
-                    move = p.generate_move(self.move_generation_type, self.game_mode)
-                    if self.move_generation_type == "network":
-                        self.execute_move_from_candidates(move, p)
-                    elif move is not None:
-                        self.execute_move(move, p)
+                        legal = [self.is_legal(p, cell) for cell in self.grid.neighbors[p.pos]]
+                        moves = p.generate_move_from_network(observe(self, p), legal)
+                        self.execute_move_from_candidates(moves, p)
+                    else:
+                        move = p.generate_move(self.move_generation_type)
+                        if move is not None:
+                            self.execute_move(move, p)
                 self.turn += 1
             if render and fps < 1000:
                 clock.tick(fps)
