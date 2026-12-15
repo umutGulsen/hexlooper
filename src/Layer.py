@@ -2,45 +2,19 @@ import numpy as np
 
 
 class Layer:
-
-    def __init__(self, input_dim: int, size: int, activation_method: str):
+    def __init__(self, input_dim, size, activation_method):
         self.activation_method = activation_method
-        self.weights = np.zeros((size, input_dim))
+        scale = np.sqrt((2 if activation_method == "relu" else 1) / input_dim)
+        self.weights = np.random.normal(0, scale, (size, input_dim))
         self.biases = np.zeros((size, 1))
 
-    def randomize_params(self, network_update_variance):
-        weights_change = network_update_variance * np.random.randn(self.weights.shape[0], self.weights.shape[1])
+    def mutate(self, std, probability):
+        for params in (self.weights, self.biases):
+            mask = np.random.random(params.shape) < probability
+            params[mask] += np.random.normal(0, std, mask.sum())
 
-        static_ratio = 0.5
-        num_elements = weights_change.size
-        num_zeros = int(static_ratio * num_elements)
-        static_indices = np.random.choice(num_elements, num_zeros, replace=False)
-        weights_change.flat[static_indices] = 0
-
-        self.weights += weights_change
-
-        num_elements = weights_change.size
-        num_zeros = int(static_ratio * num_elements)
-        static_indices = np.random.choice(num_elements, num_zeros, replace=False)
-        weights_change.flat[static_indices] = 0
-
-        biases_change = network_update_variance * np.random.randn(self.biases.shape[0], 1)
-
-        num_elements = biases_change.size
-        num_zeros = int(static_ratio * num_elements)
-        static_indices = np.random.choice(num_elements, num_zeros, replace=False)
-        biases_change.flat[static_indices] = 0
-
-        self.biases += biases_change
-
-    def activation(self, x):
+    def forward_prop(self, x_input):
+        output = self.weights @ x_input + self.biases
         if self.activation_method == "relu":
-            return np.maximum(0, x)
-        else:
-            return x
-
-    def forward_prop(self, x_input: np.ndarray):
-        output = np.dot(self.weights, x_input)
-        output += self.biases
-        output = self.activation(output)
+            return np.maximum(0, output)
         return output

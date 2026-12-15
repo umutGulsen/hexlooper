@@ -2,19 +2,21 @@ from Layer import Layer
 
 
 class Network:
-
     def __init__(self, layer_sizes, input_dim, activator):
+        if not layer_sizes or layer_sizes[-1] != 6:
+            raise ValueError("Hexlooper requires six action outputs")
         self.layers = []
+        for size in layer_sizes[:-1]:
+            self.layers.append(Layer(input_dim, size, activator))
+            input_dim = size
+        self.layers.append(Layer(input_dim, 6, "linear"))
 
-        for layer_size in layer_sizes:
-            self.layers.append(Layer(input_dim, layer_size, activation_method=activator))
-            input_dim = layer_size
-
-    def randomly_initialize_params(self, network_update_variance):
-        for layer in self.layers:
-            layer.randomize_params(network_update_variance)
+    def mutate(self, std, probability):
+        if std:
+            for layer in self.layers:
+                layer.mutate(std, probability)
 
     def forward_prop(self, x):
-        for i, layer in enumerate(self.layers):
+        for layer in self.layers:
             x = layer.forward_prop(x)
         return x

@@ -1,8 +1,8 @@
-pygame
+pygame; python_version < "3.14"
+pygame-ce; python_version >= "3.14"
 numpy
-math
 optuna
 matplotlib
 seaborn
 plotly
-sklearn
+scikit-learn
