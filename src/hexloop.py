@@ -100,10 +100,10 @@ def main():
     print("### WELCOME TO HEXLOOPER ###")
     print("### CHOOSE THE GAME MODE... ###")
     print(
-        "Profiling (p) - Just Play (j) - Random Evolution (r) - Neural Network Evolution (n) - Duel (d) - Hyperparameter Optimization (h)")
+        "Profiling (p) - Just Play (j) - Random Evolution (r) - Neural Network Evolution (n) - Duel (d) - League (l) - Hyperparameter Optimization (h)")
     while True:
         mode = input("")
-        if mode not in ["p", "j", "r", "n", "d", "h"]:
+        if mode not in ["p", "j", "r", "n", "d", "l", "h"]:
             print("Choose a valid mode")
             continue
         else:
@@ -137,6 +137,10 @@ def main():
                 from pathlib import Path
                 model = Path(__file__).resolve().parents[1] / "models" / "duel.npz"
                 competition.main(["--load", str(model), "--watch"])
+            elif mode == "l":
+                import coevolution
+                model = coevolution.BASELINE.with_name("league.npz")
+                coevolution.main(["--load", str(model), "--watch"])
             elif mode == "h":
                 run_optimization_with_optuna()
             break

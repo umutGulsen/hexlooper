@@ -101,3 +101,62 @@ These results cover one training seed on the configured board. Adjacent
 opponents can repeatedly reset each other's trails. Distant players often
 both bank the maximum. The initial network already has route-planning features,
 so the comparison with it best isolates the effect of self-play.
+
+## Population coevolution
+
+Choose **League (l)** in `python src/hexloop.py` to evaluate the saved
+league champion and watch a four-player game. Red is the league model,
+blue is the original duel champion, yellow is greedy and green uses the
+initial action scorer.
+
+Train a new population or compare the two supplied checkpoints on the same
+layouts from the repository root.
+
+```powershell
+python src/coevolution.py --seed 42 --save my-league.npz
+python src/coevolution.py --load models/league.npz --layouts 30
+python src/coevolution.py --load models/duel.npz --layouts 30
+```
+
+The default run starts with 36 networks. One third are the duel champion
+and its mutated copies. The rest are fresh networks. Over 25 generations,
+the population progresses through solo, duel, four-player, mixed two- to
+six-player games and a final stage with frequent historical opponents.
+Solo rounds preserve the population when everyone reaches the score bound.
+
+Each generation has five rounds. Players are shuffled into groups and
+rotate through every seat on a shared layout. Groups use both clustered
+and random starts. Guests fill incomplete groups without receiving extra
+fitness. The in-memory archive holds a frozen champion from each competitive
+generation. Archived opponents periodically take a seat starting in the
+four-player stage. They never receive selection credit.
+
+Competitive fitness averages 60% placement, 25% banked score and 15% margin
+over the mean opponent score. Placement gives one point per opponent beaten
+and half per tie, divided by opponent count. Both score terms use the
+single-loop upper bound. Solo games use normalized banked score alone.
+The top tenth survive and the top third supply parents. Crossover copies
+whole hidden neurons with their output weights before mutation.
+
+The saved network is the mixed or historical stage champion with the best
+mean validation fitness across two-, four- and six-player tables. The test
+uses a separate seed. Adjust `--population`, `--generations`, `--rounds`
+or `--test-seed` to run another experiment. Add `--watch` for an exhibition.
+Both checkpoint types also work with `src/competition.py`.
+
+### League benchmark
+
+With training seed 42, test seed 20261222 and 30 layouts per table size,
+the following counts show outright first / shared first / below first.
+Each layout is played once per seat. Opponents are the original duel model
+for two players, plus greedy and a fresh network for four, plus another
+duel model and greedy player for six.
+
+| Players | Games | League | Original duel |
+|---|---:|---:|---:|
+| 2 | 60 | 14 / 31 / 15 | 12 / 36 / 12 |
+| 4 | 120 | 31 / 49 / 40 | 20 / 50 / 50 |
+| 6 | 180 | 35 / 74 / 71 | 18 / 85 / 77 |
+
+These results cover one training seed and the current 24-turn board.
+The two-player baseline row measures the original duel model against itself.
