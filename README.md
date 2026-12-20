@@ -57,3 +57,47 @@ $env:SDL_VIDEODRIVER = "dummy"
 $env:SDL_AUDIODRIVER = "dummy"
 python -m unittest discover -s tests
 ```
+
+## Competitive testing
+
+Choose **Duel (d)** in `python src/hexloop.py` to test the supplied
+`models/duel.npz` against a greedy opponent and watch two example games.
+Player 0 (red) is the network. Player 1 (blue) prefers cutting trails,
+then returning home. Each player gets 24 decisions with the current config.
+
+The duel network shares a 15-input, 16-hidden-unit ReLU scorer across legal
+directions. Its initial weights favor reachable loops, open space and cuts.
+A breadth-first search estimates the shortest route home around the player's
+own track, assuming opponents can move. Training mutates the scorer against
+a frozen copy of the incumbent and periodically against the greedy opponent.
+Fitness averages the match outcome (+1/0/-1) plus the banked score margin
+divided by the score upper bound. Separate validation starts select a
+checkpoint against greedy and the initial policy.
+
+Run these commands from the repository root. The first trains a new model.
+The other commands evaluate the supplied checkpoint. Add `--watch` for replay.
+
+```powershell
+python src/competition.py --seed 42 --save challenger.npz
+python src/competition.py --load models/duel.npz --opponent challenger.npz
+python src/competition.py --load models/duel.npz --test-pairs 100
+python src/competition.py --load models/duel.npz --test-pairs 100 --initial
+python src/competition.py --load models/duel.npz --test-pairs 100 --solo
+```
+
+Each pair uses the same two cells twice, swapping policies between seats.
+Half the starts are adjacent and half are sampled uniformly without replacement
+within each pair. Change `--test-seed` for fresh starts. The default evaluation
+seed is 20261220. The solo comparison retrains the original network headlessly
+with seed 42 and the current configuration.
+
+| Opponent | Adjacent W/D/L | Random W/D/L |
+|---|---|---|
+| Greedy | 11/89/0 | 98/2/0 |
+| Initial duel network | 54/10/36 | 1/97/2 |
+| Solo champion | 89/6/5 | 95/5/0 |
+
+These results cover one training seed on the configured board. Adjacent
+opponents can repeatedly reset each other's trails. Distant players often
+both bank the maximum. The initial network already has route-planning features,
+so the comparison with it best isolates the effect of self-play.
