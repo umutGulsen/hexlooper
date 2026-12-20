@@ -25,7 +25,9 @@ class GameTests(unittest.TestCase):
         g = game(turn_limit=2, move_generation_type="manual")
         pygame.init()
         pygame.display.set_mode((700, 500))
-        for pos in [(0, 0), (302, 164), (302, 246), (302, 164)]:
+        nest = g.hex_list[g.players[0].nest]
+        neighbor = next(c for c in g.grid.neighbors[nest.ix] if c)
+        for pos in [(0, 0)] + [(c.center_x, c.center_y) for c in (neighbor, nest, neighbor)]:
             pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
         pygame.event.post(pygame.event.Event(pygame.QUIT))
         g.run_game(fps=1000)

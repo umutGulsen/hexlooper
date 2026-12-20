@@ -12,9 +12,13 @@ class Game(object):
     def __init__(self, player_count: int, board_config, generation="NA", player_starting_positions="random", move_count=0,
                  turn_limit=None, colors=None, move_generation_type="fixed", game_mode: str = "default",
                  random_player_colors=False, layer_sizes=None, base_network=None, mutation_std=0.1, stagnant_mutation_std=0.3, mutation_probability=0.1,
-                 layer_activation="", frozen_networks=None, ne_stagnancy=False, trial=0):
+                 layer_activation="", frozen_networks=None, ne_stagnancy=False, trial=0,
+                 grid=None, starts=None, policies=None):
 
-        self.grid = Grid(board_config)
+        self.grid = grid or Grid(board_config)
+        self.policies = policies
+        if policies is not None and len(policies) != player_count:
+            raise ValueError("Expected one policy per player")
         self.hex_list = self.grid.hexes
         hex_count = len(self.hex_list)
         self.players = []
@@ -22,7 +26,13 @@ class Game(object):
         self.move_generation_type = move_generation_type
         if player_count < 1 or not hex_count:
             raise ValueError("Need players and a nonempty board")
-        if game_mode == "coexist":
+        if starts is not None:
+            if len(starts) != player_count or any(i < 0 or i >= hex_count for i in starts):
+                raise ValueError("Invalid starting cells")
+            if game_mode != "coexist" and len(set(starts)) != player_count:
+                raise ValueError("Players must start on distinct cells")
+            positions = starts
+        elif game_mode == "coexist":
             start = np.random.default_rng(trial).integers(hex_count)
             positions = [start if player_starting_positions == "random" else hex_count // 2] * player_count
         elif player_count > hex_count:
@@ -111,7 +121,7 @@ class Game(object):
             pygame.display.set_caption("Hexlooper")
             clock = pygame.time.Clock()
         last_player = -1
-        if self.move_generation_type == "network":
+        if self.move_generation_type == "network" and self.policies is None:
             self.set_up_networks()
         while True:
             finished = self.turn_limit is not None and self.turn >= self.turn_limit
@@ -132,9 +142,12 @@ class Game(object):
                         break
             if not manual:
                 for p in self.players:
-                    if self.move_generation_type == "network":
+                    if self.policies is not None or self.move_generation_type == "network":
                         legal = [self.is_legal(p, cell) for cell in self.grid.neighbors[p.pos]]
-                        moves = p.generate_move_from_network(observe(self, p), legal)
+                        if self.policies is not None:
+                            moves = self.policies[p.id](self, p, legal)
+                        else:
+                            moves = p.generate_move_from_network(observe(self, p), legal)
                         self.execute_move_from_candidates(moves, p)
                     else:
                         move = p.generate_move(self.move_generation_type)

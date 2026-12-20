@@ -26,6 +26,8 @@ class Grid:
                       for q, r in cells]
         self.neighbors = [view[:6] for view in self.views]
 
+        self.adjacent = [tuple(c.ix for c in row if c is not None) for row in self.neighbors]
+
     def at_pixel(self, x, y):
         cell = min(self.hexes, key=lambda h: (h.center_x - x)**2 + (h.center_y - y)**2)
         dx, dy = abs(cell.center_x - x), abs(cell.center_y - y)
