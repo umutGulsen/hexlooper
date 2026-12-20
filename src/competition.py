@@ -13,10 +13,10 @@ from settings import colors, config
 
 def greedy(game, player, legal):
     """Attack exposed trails, otherwise bank whenever possible."""
-    other = game.players[1 - player.id]
+    trails = {i for p in game.players if p is not player for i in p.track}
     cells = game.grid.neighbors[player.pos]
     return sorted(np.flatnonzero(legal),
-                  key=lambda i: (cells[i].ix in other.track, cells[i].ix == player.nest),
+                  key=lambda i: (cells[i].ix in trails, cells[i].ix == player.nest),
                   reverse=True)
 
 
@@ -38,10 +38,16 @@ class Arena:
             yield int(a), int(b)
 
     def play(self, policies, starts, watch=False):
-        game = Game(2, self.board, grid=self.grid, starts=starts, policies=policies,
-                    turn_limit=self.turns, game_mode="duel", colors=colors, generation="Duel")
-        game.players[1].player_color = (70, 160, 255)
-        game.players[1].track_color = (50, 100, 150)
+        palette = [(190, 45, 45), (70, 160, 255), (240, 195, 55),
+                   (70, 210, 165), (190, 125, 255), (255, 140, 80)]
+        if not 1 <= len(policies) <= len(palette):
+            raise ValueError("Expected one to six policies")
+        game = Game(len(policies), self.board, grid=self.grid, starts=starts, policies=policies,
+                    turn_limit=self.turns, game_mode="duel", colors=colors,
+                    generation="Duel" if len(policies) == 2 else "League")
+        for player, color in zip(game.players, palette):
+            player.player_color = color
+            player.track_color = tuple(c // 2 for c in color)
         game.run_game(display_interval=int(watch), fps=config["fps"])
         return tuple(p.score for p in game.players)
 

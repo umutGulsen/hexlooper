@@ -1,4 +1,4 @@
-"""Shared action scorer for two-player games."""
+"""Shared action scorer for solo and multiplayer games."""
 import numpy as np
 
 from Layer import Layer
@@ -25,30 +25,33 @@ def return_distances(grid, player, targets, budget):
 
 
 def features(game, player, actions):
-    opponent = game.players[1 - player.id]
+    opponents = [p for p in game.players if p is not player]
     grid = game.grid
     targets = [grid.neighbors[player.pos][i].ix for i in actions]
     budget = game.turn_limit - game.turn - 1
     distances = return_distances(grid, player, targets, budget)
-    threat = grid.adjacent[opponent.pos]
+    threat = {i for p in opponents for i in grid.adjacent[p.pos]}
+    trails = {i: p for p in opponents for i in p.track}
+    leader = max((p.score for p in opponents), default=0)
+    max_track = max((p.track_score for p in opponents), default=0)
     exposed = any(i in threat and i != player.pos for i in player.track)
     scale = max(1, game.turn_limit * (game.turn_limit - 1) / 2)
-    enemy_q, enemy_r = grid.hexes[opponent.nest].axial
+    nests = [grid.hexes[p.nest].axial for p in opponents]
     rows = []
     for target in targets:
         home = target == player.nest
         mobility = sum(i not in player.track or i == player.nest for i in grid.adjacent[target])
-        attack = target in opponent.track
+        victim = trails.get(target)
         q, r = grid.hexes[target].axial
-        dq, dr = q - enemy_q, r - enemy_r
-        enemy_distance = max(abs(dq), abs(dr), abs(dq + dr))
-        rows.append([target not in distances, home, mobility / 6, attack,
+        enemy_distance = min((max(abs(q - x), abs(r - y), abs(q + r - x - y))
+                              for x, y in nests), default=np.inf)
+        rows.append([target not in distances, home, mobility / 6, victim is not None,
                      target in threat, distances.get(target, 0) / game.turn_limit,
                      budget / game.turn_limit, player.track_score / scale,
-                     opponent.track_score / scale, (player.score - opponent.score) / scale,
-                     exposed, attack * opponent.track_score / scale,
+                     max_track / scale, (player.score - leader) / scale,
+                     exposed, victim.track_score / scale if victim else 0,
                      1 / (1 + enemy_distance), home and exposed,
-                     sum(i in opponent.track for i in grid.adjacent[target]) / 6])
+                     sum(i in trails for i in grid.adjacent[target]) / 6])
     return np.asarray(rows, dtype=float).T
 
 
